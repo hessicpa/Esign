@@ -112,8 +112,10 @@ export function cleanMeta(m) {
   const nameAt = textAt(m.nameAt, 12);
   // 題型：choice＝勾選（單選／複選）；text／number＝客戶自行輸入，寫在 PDF 的 mark 位置（文字底線左端）
   const questions = (Array.isArray(m.questions) ? m.questions : []).slice(0, 30).map(q => {
-    const type = q && (q.type === "text" || q.type === "number") ? q.type : "choice";
-    const base = { q: str(q && q.q, 500), type, required: !!(q && q.required) };
+    // text／number／date＝客戶輸入；ack＝確認勾選（必須勾「我已閱讀並確認」，不印在 PDF 上）
+    const type = q && ["text", "number", "date", "ack"].includes(q.type) ? q.type : "choice";
+    const base = { q: str(q && q.q, type === "ack" ? 1500 : 500), type, required: type === "ack" || !!(q && q.required) };
+    if (type === "ack") return { ...base, multi: false, options: [], mark: null };
     if (type !== "choice") {
       const mark = textAt(q.mark, 11);
       return { ...base, multi: false, options: [], mark };
