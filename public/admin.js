@@ -5,6 +5,7 @@ const CATS = [
   { id: "provisional",  label: "暫繳確認函",     group: "確認函", tone: "--tone-khaki" },
   { id: "nonop",        label: "年度結算事項確認", group: "確認函", tone: "--tone-khaki" },
   { id: "settlement",   label: "結算申報確認函", group: "確認函", tone: "--tone-khaki" },
+  { id: "other",        label: "其他電子簽核文件", group: "其他文件", tone: "--tone-ink" },
   { id: "uncat",        label: "未分類", group: "其他", tone: "--tone-grey", onlyIfAny: true },
 ];
 const catOf = id => CATS.find(c => c.id === id);
