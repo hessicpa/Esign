@@ -40,7 +40,7 @@ export function canResign(meta) {
 }
 
 /* 合約類別（左側模組）；uncat 是改版前建立、沒有類別的舊合約 */
-export const CATEGORIES = ["registration", "withholding", "provisional", "nonop", "settlement", "uncat"];
+export const CATEGORIES = ["registration", "other", "withholding", "provisional", "nonop", "settlement", "uncat"];
 export const ixKey = (m, signed) => `ix/${m.category || "uncat"}/${m.year || 0}/${signed ? "s" : "p"}/${m.id}`;
 export const pdfKeyOf = m => m.pdfKey || `pdf/${m.id}`;
 export const TAXID_RE = /^\d{8}$/;
