@@ -216,7 +216,7 @@ function renderQuestions(){
       const inp = document.createElement("input"); inp.type = "text"; inp.id = `q${i}t`; inp.className = "qinput"; inp.autocomplete = "off";
       inp.setAttribute("aria-label", q.q);
       if (q.type === "number"){ inp.inputMode = "decimal"; inp.placeholder = "請輸入數字"; inp.maxLength = 24; }
-      else if (q.type === "date"){ inp.inputMode = "decimal"; inp.placeholder = "例如 1993.04.01（西元年.月.日）"; inp.maxLength = 12;
+      else if (q.type === "date"){ inp.inputMode = "decimal"; inp.placeholder = "例如：西元年.月.日"; inp.maxLength = 12;
         inp.onblur = () => { const d = normDate(inp.value); if (d) inp.value = d; }; }
       else { inp.placeholder = "請輸入"; inp.maxLength = 100; }
       inp.oninput = () => fs.classList.remove("missing");
