@@ -126,7 +126,14 @@
               </div>
             </div>
             <p class="small" id="placeStatus"></p>
-            <label class="agree" for="fDate"><input type="checkbox" id="fDate" checked><span>自動填上簽署日期</span></label>
+            <div class="name-opt">
+              <label class="agree" for="fDate"><input type="checkbox" id="fDate" checked><span>自動填上簽署日期</span></label>
+              <label class="field inline" for="fDateFmt">格式<select id="fDateFmt">
+                <option value="ad">2026/12/30</option>
+                <option value="roc">民國115年12月30日（一行）</option>
+                <option value="roc3">民國分欄（年、月、日分開填）</option>
+              </select></label>
+            </div>
             <div class="name-opt">
               <label class="agree" for="fNameOn"><input type="checkbox" id="fNameOn"><span>自動填上客戶完整名稱（例如「致：＿＿＿管理當局」）</span></label>
               <label class="field inline" for="fNameSize">字級<select id="fNameSize"><option value="10">10</option><option value="11">11</option><option value="12" selected>12</option><option value="13">13</option><option value="14">14</option><option value="16">16</option><option value="18">18</option></select></label>
@@ -328,7 +335,8 @@
           </div>
         </div>
         <div class="panel">
-          <div class="panel-h"><h3>範本管理</h3><span class="small">範本在「新增合約」時建立：放好簽名框與題目後按「另存為範本」。</span></div>
+          <div class="panel-h"><h3>範本管理</h3><span class="small">範本在「新增合約」時建立：放好簽名框與題目後按「另存為範本」。</span>
+            <div class="btns"><button class="small" id="btnPresetExport">匯出範本</button><button class="small" id="btnPresetImport">匯入範本</button><input type="file" id="presetFile" accept=".json,application/json" hidden></div></div>
           <div class="rowhead row prow"><span>範本名稱</span><span>所屬模組／預設合約名稱</span><span>內容</span><span></span></div>
           <div class="rows" id="presetRows"><div class="empty">讀取中…</div></div>
         </div>

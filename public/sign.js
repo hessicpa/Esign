@@ -131,7 +131,8 @@ async function nameFontReady(){ try { await document.fonts.load(NAME_FONT(14), C
 function fitText(ctx, text, at, vw){
   let size = at.size || 12;
   ctx.font = NAME_FONT(size); let w = ctx.measureText(text).width;
-  const maxW = Math.max(40, vw - at.x - 18);
+  // 最寬到頁面右邊界；有設定 w（例如表格的一格）就以 w 為限
+  const maxW = Math.max(20, Math.min(vw - at.x - 18, at.w || Infinity));
   if (w > maxW){ size = Math.max(6, size * maxW / w); ctx.font = NAME_FONT(size); w = ctx.measureText(text).width; }
   return { size, w };
 }
@@ -357,8 +358,21 @@ async function stamp(pngDataUrl, now){
   if (C.date && pages[C.date.page]){
     const dp = await origPdf.getPage(C.date.page + 1), dv = dp.getViewport({ scale: 1 });
     const drot = ((dp.rotate || 0) % 360 + 360) % 360;
-    const [dx, dy] = dv.convertToPdfPoint(C.date.x, C.date.y);
-    pages[C.date.page].drawText(fmtDate(now), { x: dx, y: dy, size: 11, font, color: rgb(.1, .12, .18), rotate: degrees(drot) });
+    const ink = { size: 11, font, color: rgb(.1, .12, .18), rotate: degrees(drot) };
+    if (C.date.fmt === "roc3" && C.date.parts){
+      // 民國分欄：年、月、日的數字分別置中寫在三個空格
+      [String(now.getFullYear() - 1911), String(now.getMonth() + 1), String(now.getDate())].forEach((t, k) => {
+        const p = C.date.parts[k], tw = font.widthOfTextAtSize(t, 11);
+        const [px2, py2] = dv.convertToPdfPoint(p.x - tw / 2, p.y);
+        pages[C.date.page].drawText(t, { ...ink, x: px2, y: py2 });
+      });
+    } else if (C.date.fmt === "roc"){
+      await stampText(doc, pages, { page: C.date.page, x: C.date.x, y: C.date.y, size: 11 },
+        `民國${now.getFullYear() - 1911}年${now.getMonth() + 1}月${now.getDate()}日`);
+    } else {
+      const [dx, dy] = dv.convertToPdfPoint(C.date.x, C.date.y);
+      pages[C.date.page].drawText(fmtDate(now), { ...ink, x: dx, y: dy });
+    }
   }
   if (C.nameAt && C.name) await stampText(doc, pages, C.nameAt, C.name);
   const off = -now.getTimezoneOffset(), tz = `UTC${off >= 0 ? "+" : "-"}${pad2(Math.floor(Math.abs(off) / 60))}:${pad2(Math.abs(off) % 60)}`;

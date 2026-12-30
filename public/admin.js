@@ -413,7 +413,7 @@ function resetEditor(){
   Object.assign(ED, { bytes: null, doc: null, page: 0, sig: null, date: null, nameAt: null, mode: "sig", questions: [] });
   for (const id of ["fName", "fShort", "fTaxId", "fFile", "pickFilter"]) $(id).value = "";
   $("fTitle").value = catOf(CAT).label; $("fYear").value = THIS_YEAR;
-  $("fDate").checked = true; $("fSummary").checked = false; $("fNameOn").checked = false; $("fNameSize").value = "12";
+  $("fDate").checked = true; $("fDateFmt").value = "ad"; ED.dateStep = 0; $("fSummary").checked = false; $("fNameOn").checked = false; $("fNameSize").value = "12";
   $("placeTools").hidden = true; $("btnSave").disabled = true; $("saveProgress").hidden = true;
   err("fileErr", ""); err("saveErr", "");
   PICKED = new Set(); renderQEd(); setMode("sig");
@@ -492,7 +492,22 @@ function setMode(m){
 }
 $("modeSig").onclick = () => setMode("sig");
 $("modeDate").onclick = () => { if (!$("fDate").checked){ $("fDate").checked = true; ED.date = ED.date || defaultDate(); drawMarks(); } setMode("date"); };
-$("fDate").onchange = e => { if (e.target.checked){ ED.date = ED.date || defaultDate(); } else { ED.date = null; if (ED.mode === "date") setMode("sig"); } drawMarks(); };
+/* 日期格式：民國分欄要在 PDF 上依序點「年 → 月 → 日」三個數字的位置 */
+const DATE_STEP = ["年", "月", "日"];
+function applyDateFmt(){
+  if (!ED.date) return;
+  const f = $("fDateFmt").value;
+  if (f === "ad") { delete ED.date.fmt; delete ED.date.parts; }
+  else ED.date.fmt = f;
+  if (f === "roc3"){
+    if (!ED.date.parts) ED.date.parts = [0, 60, 120].map(dx => ({ x: Math.min(ED.vw - 10, ED.date.x + dx), y: ED.date.y }));
+    ED.dateStep = 0; setMode("date");
+    toast("請在 PDF 上依序點：「年」的數字位置 → 「月」→ 「日」", 4000);
+  } else delete ED.date.parts;
+  drawMarks();
+}
+$("fDateFmt").onchange = () => { if (!ED.date && ED.doc){ $("fDate").checked = true; ED.date = defaultDate(); } applyDateFmt(); };
+$("fDate").onchange = e => { if (e.target.checked){ ED.date = ED.date || defaultDate(); if ($("fDateFmt").value !== "ad") applyDateFmt(); } else { ED.date = null; if (ED.mode === "date") setMode("sig"); } drawMarks(); };
 /* 客戶名稱：綠線是文字的起點（底線左端），每位客戶簽署時自動換成自己的完整名稱 */
 const nameSize = () => +$("fNameSize").value || 12;
 function defaultName(){ return { page: ED.page, x: Math.round(ED.vw * 0.18), y: 120, size: nameSize() }; }
@@ -547,6 +562,7 @@ async function loadPage(i){
     const w = +$("fW").value, h = +$("fH").value;
     ED.sig = { page: i, x: Math.max(0, ED.vw - w - 60), y: Math.max(0, ED.vh - h - 150), w, h };
     ED.date = $("fDate").checked ? defaultDate() : null;
+    if (ED.date && $("fDateFmt").value !== "ad"){ ED.date.fmt = $("fDateFmt").value; if (ED.date.fmt === "roc3") ED.date.parts = [0, 60, 120].map(dx => ({ x: ED.date.x + dx, y: ED.date.y })); }
   }
   if ($("fNameOn").checked && !ED.nameAt) ED.nameAt = defaultName();
   drawMarks();
@@ -558,8 +574,22 @@ function drawMarks(){
   ms.hidden = s.page !== ED.page;
   Object.assign(ms.style, { left: s.x*k+"px", top: s.y*k+"px", width: s.w*k+"px", height: s.h*k+"px" });
   md.hidden = !ED.date || ED.date.page !== ED.page;
-  md.textContent = fmtDate(new Date());
-  if (ED.date) Object.assign(md.style, { left: ED.date.x*k+"px", top: ED.date.y*k+"px", fontSize: Math.max(9, 11*k)+"px" });
+  const today = new Date(), roc = today.getFullYear() - 1911;
+  md.textContent = !ED.date ? "" : ED.date.fmt === "roc" ? `民國${roc}年${today.getMonth() + 1}月${today.getDate()}日`
+    : ED.date.fmt === "roc3" ? `${roc}` : fmtDate(today);
+  md.classList.toggle("dpart", !!(ED.date && ED.date.fmt === "roc3"));
+  if (ED.date){
+    const a = ED.date.fmt === "roc3" ? ED.date.parts[0] : ED.date;
+    Object.assign(md.style, { left: a.x*k+"px", top: a.y*k+"px", fontSize: Math.max(9, 11*k)+"px" });
+  }
+  document.querySelectorAll("#place .dpart-x").forEach(n => n.remove());
+  if (ED.date && ED.date.fmt === "roc3" && ED.date.page === ED.page)
+    [String(today.getMonth() + 1), String(today.getDate())].forEach((t, i) => {
+      const p = ED.date.parts[i + 1], d = document.createElement("div");
+      d.className = "mark date dpart dpart-x"; d.textContent = t;
+      Object.assign(d.style, { left: p.x*k+"px", top: p.y*k+"px", fontSize: Math.max(9, 11*k)+"px" });
+      $("place").append(d);
+    });
   const mn = $("markName"), na = ED.nameAt;
   mn.hidden = !na || na.page !== ED.page;
   if (na){ mn.textContent = sampleName(); Object.assign(mn.style, { left: na.x*k+"px", top: na.y*k+"px", fontSize: na.size*k+"px" }); }
@@ -595,7 +625,23 @@ function placeAt(e){
   const px = (e.clientX - r.left) / ED.scale, py = (e.clientY - r.top) / ED.scale;
   const m = ED.mode;
   if (m === "sig"){ ED.sig.page = ED.page; ED.sig.x = px - ED.sig.w/2; ED.sig.y = py - ED.sig.h/2; clampSig(); }
-  else if (m === "date"){ ED.date = { page: ED.page, x: Math.min(Math.max(0, px), ED.vw - 60), y: Math.min(Math.max(14, py), ED.vh - 2) }; }
+  else if (m === "date"){
+    const x = Math.min(Math.max(0, px), ED.vw - 10), y = Math.min(Math.max(14, py), ED.vh - 2);
+    if (ED.date && ED.date.fmt === "roc3"){
+      // 按下＝放下一格（年→月→日）；按住拖曳只移動正在放的那一格
+      const down = e.type === "pointerdown", st = down ? (ED.dateStep || 0) : (ED.dateCur ?? 0);
+      ED.date.page = ED.page;
+      ED.date.parts[st] = { x, y };
+      if (st === 0){ ED.date.x = x; ED.date.y = y; }
+      if (down){
+        ED.dateCur = st; ED.dateStep = (st + 1) % 3;
+        toast(ED.dateStep ? `已放好「${DATE_STEP[st]}」，接著點「${DATE_STEP[ED.dateStep]}」的數字位置` : "年、月、日都放好了", 2500);
+      }
+    } else {
+      ED.date = { ...(ED.date || {}), page: ED.page, x: Math.min(x, ED.vw - 60), y };
+      if (!ED.date.fmt) delete ED.date.parts;
+    }
+  }
   else if (m === "name"){ ED.nameAt = { page: ED.page, x: Math.min(Math.max(0, px), ED.vw - 40), y: Math.min(Math.max(10, py), ED.vh - 2), size: nameSize() }; }
   else if (m.fill){ const o = ED.questions[m.qi] && ED.questions[m.qi].options[m.oi]; if (!o) return; o.inputMark = { page: ED.page, x: Math.min(Math.max(0, px), ED.vw - 30), y: Math.min(Math.max(8, py), ED.vh - 2), size: o.inputSize || 11 }; updateFillBtn(m.qi, m.oi); }
   else if (m.oi === "t"){ const q = ED.questions[m.qi]; if (!q) return; q.mark = { page: ED.page, x: Math.min(Math.max(0, px), ED.vw - 30), y: Math.min(Math.max(8, py), ED.vh - 2), size: q.size || 11 }; updateTextMarkBtn(m.qi); }
@@ -767,7 +813,7 @@ async function applyPlacement(p){
   ED.sig = { ...p.sig, page: p.sigLast ? last : Math.min(p.sig.page, last) };
   $("fW").value = ED.sig.w; $("fH").value = ED.sig.h;
   ED.date = p.date ? { ...p.date, page: p.dateLast ? last : map(p.date.page) } : null;
-  $("fDate").checked = !!p.date;
+  $("fDate").checked = !!p.date; $("fDateFmt").value = (p.date && p.date.fmt) || "ad"; ED.dateStep = 0;
   ED.nameAt = p.nameAt ? { ...p.nameAt, page: p.nameLast ? last : map(p.nameAt.page) } : null;
   $("fNameOn").checked = !!p.nameAt; if (p.nameAt) $("fNameSize").value = String(p.nameAt.size || 12);
   p.questions.forEach((pq, qi) => {
@@ -789,7 +835,7 @@ $("btnSavePreset").onclick = async () => {
   const questions = ED.questions.filter(q => q.q.trim()).map(q => qOut(q, r));
   const preset = { id: (PRESETS.find(p => p.name === name && p.category === CAT) || {}).id, name, category: CAT, title: $("fTitle").value.trim(),
     sig: { page: ED.sig.page, x: r(ED.sig.x), y: r(ED.sig.y), w: r(ED.sig.w), h: r(ED.sig.h) }, sigLast: ED.sig.page === last,
-    date: ED.date ? { page: ED.date.page, x: r(ED.date.x), y: r(ED.date.y) } : null, dateLast: !!ED.date && ED.date.page === last,
+    date: ED.date ? dateOut(r) : null, dateLast: !!ED.date && ED.date.page === last,
     nameAt: nameMeta(), nameLast: !!ED.nameAt && ED.nameAt.page === last,
     questions, summary: $("fSummary").checked };
   $("btnSavePreset").disabled = true;
@@ -813,15 +859,22 @@ $("btnDelPreset").onclick = async () => {
   } catch (e) { if (!quiet(e)) toast("刪除失敗，請再試一次"); }
 };
 
-const nameMeta = () => ED.nameAt ? { page: ED.nameAt.page, x: Math.round(ED.nameAt.x * 10) / 10, y: Math.round(ED.nameAt.y * 10) / 10, size: ED.nameAt.size } : null;
+const nameMeta = () => ED.nameAt ? { page: ED.nameAt.page, x: Math.round(ED.nameAt.x * 10) / 10, y: Math.round(ED.nameAt.y * 10) / 10, size: ED.nameAt.size,
+  ...(ED.nameAt.w ? { w: ED.nameAt.w } : {}) } : null;
+function dateOut(r){
+  const d = ED.date, o = { page: d.page, x: r(d.x), y: r(d.y) };
+  if (d.fmt === "roc") o.fmt = "roc";
+  if (d.fmt === "roc3" && d.parts) { o.fmt = "roc3"; o.parts = d.parts.map(p => ({ x: r(p.x), y: r(p.y) })); }
+  return o;
+}
 /* 題目送到伺服器的格式（勾選題含每個選項的打勾位置；填寫題含答案位置與字級） */
 function qOut(q, r){
   const pt = m => m ? { page: m.page, x: r(m.x), y: r(m.y) } : null;
   if (isTextQ(q)) return { q: q.q.trim(), type: q.type, required: !!q.required, multi: false, options: [],
-    mark: q.mark ? { ...pt(q.mark), size: q.mark.size || q.size || 11 } : null };
+    mark: q.mark ? { ...pt(q.mark), size: q.mark.size || q.size || 11, ...(q.mark.w ? { w: q.mark.w } : {}) } : null };
   return { q: q.q.trim(), type: "choice", multi: !!q.multi, required: !!q.required,
     options: q.options.filter(o => o.t.trim()).map(o => o.input
-      ? { t: o.t.trim(), mark: pt(o.mark), input: o.input, inputMark: o.inputMark ? { ...pt(o.inputMark), size: o.inputMark.size || o.inputSize || 11 } : null }
+      ? { t: o.t.trim(), mark: pt(o.mark), input: o.input, inputMark: o.inputMark ? { ...pt(o.inputMark), size: o.inputMark.size || o.inputSize || 11, ...(o.inputMark.w ? { w: o.inputMark.w } : {}) } : null }
       : { t: o.t.trim(), mark: pt(o.mark) }) };
 }
 /* ---------- 建立連結 ---------- */
@@ -856,7 +909,7 @@ function collectMeta(){
   }
   return { category: CAT, year, title, questions, summary,
     sig: { page: ED.sig.page, x: r(ED.sig.x), y: r(ED.sig.y), w: r(ED.sig.w), h: r(ED.sig.h) },
-    date: ED.date ? { page: ED.date.page, x: r(ED.date.x), y: r(ED.date.y) } : null, nameAt: nameMeta() };
+    date: ED.date ? dateOut(r) : null, nameAt: nameMeta() };
 }
 
 $("btnSave").onclick = async () => {
@@ -1233,7 +1286,7 @@ async function loadPresetMgr(){
 }
 function presetSummary(p){
   const parts = [p.sigLast ? "簽名：最後一頁" : `簽名：第 ${p.sig.page + 1} 頁`];
-  if (p.date) parts.push("自動日期");
+  if (p.date) parts.push(p.date.fmt === "roc3" ? "民國日期（分欄）" : p.date.fmt === "roc" ? "民國日期" : "自動日期");
   if (p.nameAt) parts.push(`客戶名稱（${p.nameAt.size || 12} 級）`);
   const nText = p.questions.filter(isTextQ).length, nChoice = p.questions.length - nText;
   if (nChoice) parts.push(`${nChoice} 題勾選`);
@@ -1306,6 +1359,28 @@ function openPresetEd(id){
   $("presetEd").scrollIntoView({ block: "start", behavior: reduceMotion() ? "auto" : "smooth" });
   $("peName").focus({ preventScroll: true });
 }
+/* 匯出／匯入範本（JSON 檔）：備份用，也可以把別人做好的範本加進來；同模組同名的範本會被覆蓋 */
+$("btnPresetExport").onclick = () => {
+  if (!PRESETS.length){ toast("目前沒有範本可以匯出"); return; }
+  const data = { kind: "esign-presets", version: 1, exported: new Date().toISOString(), presets: PRESETS.map(({ id, updated, ...p }) => p) };
+  saveBlob(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }), `電子簽署範本_${fmtDate(new Date()).replace(/\//g, "")}.json`);
+};
+$("btnPresetImport").onclick = () => $("presetFile").click();
+$("presetFile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  let list;
+  try { const j = JSON.parse(await f.text()); list = Array.isArray(j) ? j : j.presets; if (!Array.isArray(list) || !list.length) throw 0; }
+  catch { toast("這不是範本檔，請選擇「匯出範本」產生的 .json 檔", 4000); return; }
+  const dup = list.filter(p => PRESETS.some(x => x.name === p.name && x.category === p.category)).length;
+  if (!confirm(`要匯入 ${list.length} 個範本嗎？` + (dup ? `\n其中 ${dup} 個和現有範本同名（同模組），會被覆蓋。` : ""))) return;
+  let ok = 0, bad = 0;
+  for (const p of list){
+    const { id, updated, ...rest } = p || {};
+    try { await postPreset({ preset: rest }); ok++; } catch (err) { if (quiet(err)) return; bad++; }
+  }
+  renderPresetRows();
+  toast(bad ? `已匯入 ${ok} 個，${bad} 個格式不正確沒有匯入` : `已匯入 ${ok} 個範本`, 4000);
+};
 function closePresetEd(){ PEDIT = PORIG = null; $("presetEd").hidden = true; renderPresetRows(); }
 $("peNameOn").onchange = e => { $("peNameSize").disabled = !e.target.checked; };
 $("peCancel").onclick = closePresetEd;
