@@ -666,7 +666,8 @@ function updateMarkBtn(qi, oi){
   const b = document.querySelector(`#qEd [data-mark="${qi}-${oi}"]`); if (b) b.textContent = markLabel(ED.questions[qi].options[oi]);
   const c = $(`qClr${qi}_${oi}`); if (c) c.hidden = !ED.questions[qi].options[oi].mark;
 }
-const isTextQ = q => q.type === "text" || q.type === "number";
+const isTextQ = q => q.type === "text" || q.type === "number" || q.type === "date";
+const isAckQ = q => q.type === "ack";   // 確認勾選：客戶要勾「我已閱讀並確認」，不印在 PDF 上
 function textMarkLabel(q){ return q.mark ? `填寫位置在第 ${q.mark.page + 1} 頁（重標）` : "在 PDF 上標填寫位置"; }
 function updateTextMarkBtn(qi){
   const q = ED.questions[qi], b = document.querySelector(`#qEd [data-mark="${qi}-t"]`); if (b) b.textContent = textMarkLabel(q);
@@ -681,27 +682,33 @@ function renderQEd(){
   const box = $("qEd"); box.innerHTML = "";
   ED.questions.forEach((q, qi) => {
     const wrap = el("div", { className: "qed" });
-    const qt = el("input", { type: "text", id: `qT${qi}`, value: q.q, placeholder: isTextQ(q) ? "題目，例如：本年度業外收入金額" : "題目，例如：本次委任的服務項目" });
+    const qt = isAckQ(q)
+      ? el("textarea", { id: `qT${qi}`, value: q.q, rows: 3, placeholder: "要客戶確認的聲明內容（可貼上文件中的條文）" })
+      : el("input", { type: "text", id: `qT${qi}`, value: q.q, placeholder: isTextQ(q) ? "題目，例如：本年度業外收入金額" : "題目，例如：本次委任的服務項目" });
     qt.setAttribute("aria-label", `第 ${qi + 1} 題題目`);
     qt.oninput = () => q.q = qt.value;
     const ty = el("select", { id: `qM${qi}` },
       el("option", { value: "single", textContent: "勾選：單選" }), el("option", { value: "multi", textContent: "勾選：可複選" }),
-      el("option", { value: "text", textContent: "填寫：文字" }), el("option", { value: "number", textContent: "填寫：數字" }));
-    ty.value = isTextQ(q) ? q.type : (q.multi ? "multi" : "single"); ty.setAttribute("aria-label", "題型");
+      el("option", { value: "text", textContent: "填寫：文字" }), el("option", { value: "number", textContent: "填寫：數字" }),
+      el("option", { value: "date", textContent: "填寫：日期（1993.04.01）" }), el("option", { value: "ack", textContent: "確認勾選（不印在 PDF）" }));
+    ty.value = isTextQ(q) || isAckQ(q) ? q.type : (q.multi ? "multi" : "single"); ty.setAttribute("aria-label", "題型");
     ty.onchange = () => {
       const v = ty.value;
-      if (v === "text" || v === "number"){ q.type = v; q.multi = false; }
+      if (v === "text" || v === "number" || v === "date"){ q.type = v; q.multi = false; }
+      else if (v === "ack"){ q.type = "ack"; q.multi = false; q.required = true; q.mark = null; }
       else { q.type = "choice"; q.multi = v === "multi"; if (!q.options.length) q.options = [{ t: "", mark: null }, { t: "", mark: null }]; }
       if (typeof ED.mode === "object") setMode("sig");
       renderQEd(); drawMarks();
     };
-    const rq = el("input", { type: "checkbox", id: `qR${qi}`, checked: q.required }); rq.onchange = () => q.required = rq.checked;
+    const rq = el("input", { type: "checkbox", id: `qR${qi}`, checked: q.required || isAckQ(q), disabled: isAckQ(q) }); rq.onchange = () => q.required = rq.checked;
     const rql = el("label", { className: "ck", htmlFor: `qR${qi}` }, rq, "必填");
     const del = el("button", { className: "small danger", textContent: "刪除此題" });
     del.onclick = () => { ED.questions.splice(qi, 1); if (typeof ED.mode === "object") setMode("sig"); renderQEd(); drawMarks(); };
     wrap.append(el("div", { className: "r" }, el("strong", { textContent: `第 ${qi + 1} 題` }), ty, rql, del), el("div", { className: "r" }, qt));
     const opts = el("div", { className: "opts" });
-    if (isTextQ(q)){
+    if (isAckQ(q)){
+      opts.append(el("p", { className: "small", textContent: "客戶會看到這段聲明，必須勾選「我已閱讀並確認以上內容」才能簽名。這個勾勾只留紀錄，不會印在 PDF 上，不用標位置。" }));
+    } else if (isTextQ(q)){
       // 客戶自行輸入：標出答案要寫在 PDF 的哪裡（底線左端）
       const mk = el("button", { className: "small", textContent: textMarkLabel(q) });
       mk.dataset.mark = `${qi}-t`; mk.setAttribute("aria-pressed", "false");
@@ -718,6 +725,7 @@ function renderQEd(){
       opts.append(el("div", { className: "r" }, mk, clr, sz),
         el("p", { className: "small", textContent: q.type === "number"
           ? "客戶會看到一個輸入框，只能填數字（可含千分位逗號、小數點）。"
+          : q.type === "date" ? "客戶要填西元年.月.日，例如 1993.04.01（打 1993/4/1 也會自動轉成 1993.04.01），格式不對會擋下。"
           : "客戶會看到一個輸入框，可輸入文字（最多 100 字）。" }));
     } else {
       q.options.forEach((o, oi) => {
@@ -870,6 +878,7 @@ function dateOut(r){
 /* 題目送到伺服器的格式（勾選題含每個選項的打勾位置；填寫題含答案位置與字級） */
 function qOut(q, r){
   const pt = m => m ? { page: m.page, x: r(m.x), y: r(m.y) } : null;
+  if (isAckQ(q)) return { q: q.q.trim(), type: "ack", required: true, multi: false, options: [] };
   if (isTextQ(q)) return { q: q.q.trim(), type: q.type, required: !!q.required, multi: false, options: [],
     mark: q.mark ? { ...pt(q.mark), size: q.mark.size || q.size || 11, ...(q.mark.w ? { w: q.mark.w } : {}) } : null };
   return { q: q.q.trim(), type: "choice", multi: !!q.multi, required: !!q.required,
@@ -888,9 +897,9 @@ function collectMeta(){
   const questions = [];
   for (let i = 0; i < ED.questions.length; i++){
     const q = ED.questions[i], opts = q.options.filter(o => o.t.trim());
-    if (!q.q.trim() && (isTextQ(q) || !opts.length)) continue;
+    if (!q.q.trim() && (isTextQ(q) || isAckQ(q) || !opts.length)) continue;
     if (!q.q.trim()) throw [`第 ${i + 1} 題還沒填題目。`, `qT${i}`];
-    if (!isTextQ(q) && !opts.length) throw [`第 ${i + 1} 題至少要有一個選項。`];
+    if (!isTextQ(q) && !isAckQ(q) && !opts.length) throw [`第 ${i + 1} 題至少要有一個選項。`];
     questions.push(qOut(q, r));
   }
   const summary = $("fSummary").checked;
@@ -1288,7 +1297,8 @@ function presetSummary(p){
   const parts = [p.sigLast ? "簽名：最後一頁" : `簽名：第 ${p.sig.page + 1} 頁`];
   if (p.date) parts.push(p.date.fmt === "roc3" ? "民國日期（分欄）" : p.date.fmt === "roc" ? "民國日期" : "自動日期");
   if (p.nameAt) parts.push(`客戶名稱（${p.nameAt.size || 12} 級）`);
-  const nText = p.questions.filter(isTextQ).length, nChoice = p.questions.length - nText;
+  const nText = p.questions.filter(isTextQ).length, nAck = p.questions.filter(isAckQ).length, nChoice = p.questions.length - nText - nAck;
+  if (nAck) parts.push(`${nAck} 項確認`);
   if (nChoice) parts.push(`${nChoice} 題勾選`);
   if (nText) parts.push(`${nText} 題填寫`);
   if (!p.questions.length) parts.push("無題目");
@@ -1390,15 +1400,17 @@ function renderPeQs(){
   if (!PEDIT.questions.length) box.append(el("p", { className: "small", textContent: "這個範本沒有勾選題目。" }));
   PEDIT.questions.forEach((q, qi) => {
     const card = el("div", { className: "pq" });
-    const t = el("input", { value: q.q, placeholder: "題目", maxLength: 500, id: `peQ${qi}` }); t.oninput = () => { q.q = t.value; };
+    const t = isAckQ(q) ? el("textarea", { value: q.q, rows: 3, maxLength: 1500, id: `peQ${qi}` }) : el("input", { value: q.q, placeholder: "題目", maxLength: 500, id: `peQ${qi}` });
+    t.oninput = () => { q.q = t.value; };
     const del = el("button", { className: "small danger", textContent: "刪除題目" }); del.onclick = () => { PEDIT.questions.splice(qi, 1); renderPeQs(); };
     const flags = el("div", { className: "pq-flags" }, peCheck("必填", q.required, v => { q.required = v; }));
-    if (isTextQ(q)) flags.append(el("span", { className: "tag nreq", textContent: q.type === "number" ? "填寫：數字" : "填寫：文字" }),
+    if (isAckQ(q)) flags.append(el("span", { className: "tag nreq", textContent: "確認勾選（不印在 PDF）" }));
+    else if (isTextQ(q)) flags.append(el("span", { className: "tag nreq", textContent: q.type === "number" ? "填寫：數字" : q.type === "date" ? "填寫：日期" : "填寫：文字" }),
       el("span", { className: "tag " + (q.mark ? "nreq" : "req"), textContent: q.mark ? `填寫位置在第 ${q.mark.page + 1} 頁` : "未標填寫位置" }));
     else flags.append(peCheck("可複選", q.multi, v => { q.multi = v; }));
     flags.append(del);
     card.append(el("div", { className: "pq-h" }, el("span", { className: "pq-n", textContent: `${qi + 1}.` }), t), flags);
-    if (isTextQ(q)){ box.append(card); return; }
+    if (isTextQ(q) || isAckQ(q)){ box.append(card); return; }
     q.options.forEach((o, oi) => {
       const oin = el("input", { value: o.t, placeholder: "選項文字", maxLength: 300, id: `peO${qi}-${oi}` }); oin.oninput = () => { o.t = oin.value; };
       const tag = el("span", { className: "tag " + (o.mark ? "nreq" : "req"), textContent: o.mark ? `已標第 ${o.mark.page + 1} 頁` : "未標位置" });
@@ -1421,8 +1433,9 @@ $("peSave").onclick = async () => {
   const questions = [];
   for (let i = 0; i < PEDIT.questions.length; i++){
     const q = PEDIT.questions[i], opts = q.options.filter(o => o.t.trim());
-    if (!q.q.trim() && (isTextQ(q) || !opts.length)) continue;
+    if (!q.q.trim() && (isTextQ(q) || isAckQ(q) || !opts.length)) continue;
     if (!q.q.trim()) { err("peErr", `第 ${i + 1} 題還沒填題目。`); $(`peQ${i}`).focus(); return; }
+    if (isAckQ(q)) { questions.push({ q: q.q.trim(), type: "ack", required: true, multi: false, options: [] }); continue; }
     if (isTextQ(q)) { questions.push({ q: q.q.trim(), type: q.type, required: !!q.required, multi: false, options: [], mark: q.mark || null }); continue; }
     if (!opts.length) { err("peErr", `第 ${i + 1} 題至少要有一個選項。`); return; }
     questions.push({ q: q.q.trim(), type: "choice", multi: !!q.multi, required: !!q.required, options: opts.map(o => ({ ...o, t: o.t.trim() })) });

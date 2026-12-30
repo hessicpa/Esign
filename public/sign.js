@@ -200,14 +200,24 @@ function renderQuestions(){
   $("qSection").hidden = !qs.length;
   qs.forEach((q, i) => {
     const fs = document.createElement("fieldset"); fs.className = "q"; fs.id = "q" + i;
-    const lg = document.createElement("legend"); lg.append(`${i + 1}. ${q.q}`);
+    const lg = document.createElement("legend"); lg.append(isAck(q) ? `${i + 1}. 請詳閱以下聲明` : `${i + 1}. ${q.q}`);
     const t1 = document.createElement("span"); t1.className = "tag " + (q.required ? "req" : "nreq"); t1.textContent = q.required ? "必填" : "選填"; lg.append(t1);
     if (q.multi){ const t2 = document.createElement("span"); t2.className = "tag nreq"; t2.textContent = "可複選"; lg.append(t2); }
     fs.append(lg);
+    if (isAck(q)){
+      // 確認勾選：顯示聲明全文，客戶要勾「我已閱讀並確認」（不印在 PDF 上）
+      const p = document.createElement("p"); p.className = "ack-text"; p.textContent = q.q; fs.append(p);
+      const lab = document.createElement("label"); lab.className = "opt-row"; lab.htmlFor = `q${i}a`;
+      const cb = document.createElement("input"); cb.type = "checkbox"; cb.id = `q${i}a`; cb.onchange = () => fs.classList.remove("missing");
+      const sp = document.createElement("span"); sp.textContent = "我已閱讀並確認以上內容";
+      lab.append(cb, sp); fs.append(lab);
+    }
     if (isText(q)){
       const inp = document.createElement("input"); inp.type = "text"; inp.id = `q${i}t`; inp.className = "qinput"; inp.autocomplete = "off";
       inp.setAttribute("aria-label", q.q);
       if (q.type === "number"){ inp.inputMode = "decimal"; inp.placeholder = "請輸入數字"; inp.maxLength = 24; }
+      else if (q.type === "date"){ inp.inputMode = "decimal"; inp.placeholder = "例如 1993.04.01（西元年.月.日）"; inp.maxLength = 12;
+        inp.onblur = () => { const d = normDate(inp.value); if (d) inp.value = d; }; }
       else { inp.placeholder = "請輸入"; inp.maxLength = 100; }
       inp.oninput = () => fs.classList.remove("missing");
       fs.append(inp);
@@ -237,7 +247,8 @@ function renderQuestions(){
     // 開放重簽：帶入上次提交的答案，客戶只要更正需要修改的題目
     const prev = C.answers && C.answers[i];
     if (prev != null){
-      if (isText(q)) $(`q${i}t`).value = typeof prev === "string" ? prev : "";
+      if (isAck(q)) $(`q${i}a`).checked = prev === true;
+      else if (isText(q)) $(`q${i}t`).value = typeof prev === "string" ? prev : "";
       else {
         for (const j of prev.s || []) { const b = $(`q${i}o${j}`); if (b) b.checked = true; }
         for (const [j, v] of Object.entries(prev.f || {})) { const f = $(`q${i}o${j}f`); if (f) f.value = v; }
@@ -246,11 +257,27 @@ function renderQuestions(){
     }
   });
 }
-const isText = q => q.type === "text" || q.type === "number";
+const isText = q => q.type === "text" || q.type === "number" || q.type === "date";
+const isAck = q => q.type === "ack";
+/* 日期題：統一成 1993.04.01（西元年.月.日）；接受 1993/4/1、1993-04-01、19930401 等寫法 */
+function normDate(v){
+  v = halfWidth(v).replace(/\s+/g, "");
+  let m = v.match(/^(\d{4})[./\-年](\d{1,2})[./\-月](\d{1,2})日?$/) || v.match(/^(\d{4})(\d{2})(\d{2})$/);
+  if (!m) return null;
+  const [y, mo, d] = [+m[1], +m[2], +m[3]], dt = new Date(y, mo - 1, d);
+  if (y < 1900 || y > 2100 || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return null;
+  return `${y}.${String(mo).padStart(2, "0")}.${String(d).padStart(2, "0")}`;
+}
 /* 全形數字、逗號轉半形 */
 const halfWidth = v => v.replace(/[０-９．，－＋]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0));
 const answers = () => C.questions.map((q, i) => {
-  if (isText(q)){ const v = ($(`q${i}t`).value || "").trim(); return q.type === "number" ? halfWidth(v).replace(/\s+/g, "") : v; }
+  if (isAck(q)) return $(`q${i}a`).checked ? [0] : [];
+  if (isText(q)){
+    const v = ($(`q${i}t`).value || "").trim();
+    if (q.type === "number") return halfWidth(v).replace(/\s+/g, "");
+    if (q.type === "date") return v ? (normDate(v) || v) : "";
+    return v;
+  }
   return q.options.map((o, j) => $(`q${i}o${j}`).checked ? j : -1).filter(j => j >= 0);
 });
 /* 選項附帶填寫欄的內容（只有勾選時才算） */
@@ -262,7 +289,7 @@ const optFill = (i, j) => {
 /* 要存回事務所的答案（開放重簽時用來自動帶入） */
 const answersPayload = () => {
   const ans = answers();
-  return C.questions.map((q, i) => isText(q) ? ans[i]
+  return C.questions.map((q, i) => isAck(q) ? ans[i].length > 0 : isText(q) ? ans[i]
     : { s: ans[i], f: Object.fromEntries(ans[i].filter(j => q.options[j].input).map(j => [j, optFill(i, j)])) });
 };
 const NUM_RE = /^[-+]?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$/;
@@ -271,10 +298,11 @@ function trySign(){
   const ans = answers();
   const miss = C.questions.findIndex((q, i) => q.required && !ans[i].length);
   const badNum = C.questions.findIndex((q, i) => q.type === "number" && ans[i] && !NUM_RE.test(ans[i]));
+  const badDate = C.questions.findIndex((q, i) => q.type === "date" && ans[i] && !normDate(ans[i]));
   // 勾了附帶填寫欄的選項：一定要填，數字欄要是數字
   let fillMsg = "", fillQ = -1, fillEl = null;
   C.questions.forEach((q, i) => {
-    if (fillQ >= 0 || isText(q)) return;
+    if (fillQ >= 0 || isText(q) || isAck(q)) return;
     for (const j of ans[i]){
       const o = q.options[j]; if (!o.input) continue;
       const v = optFill(i, j);
@@ -282,12 +310,14 @@ function trySign(){
       if (o.input === "number" && !NUM_RE.test(v)){ fillQ = i; fillEl = $(`q${i}o${j}f`); fillMsg = `第 ${i + 1} 題「${o.t}」請填入數字`; return; }
     }
   });
-  const bad = miss >= 0 ? miss : badNum >= 0 ? badNum : fillQ;
+  const bad = miss >= 0 ? miss : badNum >= 0 ? badNum : badDate >= 0 ? badDate : fillQ;
   if (bad >= 0){
     $("q" + bad).classList.add("missing");
     $("q" + bad).scrollIntoView({ block: "center", behavior: reduceMotion() ? "auto" : "smooth" });
-    toast(miss >= 0 ? `請先回答第 ${miss + 1} 題` : badNum >= 0 ? `第 ${badNum + 1} 題請輸入數字，例如 120000 或 120,000` : fillMsg);
-    if (miss < 0 && badNum < 0 && fillEl) fillEl.focus({ preventScroll: true });
+    toast(miss >= 0 ? (isAck(C.questions[miss]) ? `請閱讀第 ${miss + 1} 題的聲明，並勾選「我已閱讀並確認」` : `請先回答第 ${miss + 1} 題`)
+      : badNum >= 0 ? `第 ${badNum + 1} 題請輸入數字，例如 120000 或 120,000`
+      : badDate >= 0 ? `第 ${badDate + 1} 題日期格式不對，請填西元年.月.日，例如 1993.04.01` : fillMsg, 3500);
+    if (miss < 0 && badNum < 0 && badDate < 0 && fillEl) fillEl.focus({ preventScroll: true });
     return;
   }
   if (!$("agree").checked){ $("agree").focus(); toast("請先勾選「我已閱讀並同意」"); return; }
@@ -383,6 +413,7 @@ async function stamp(pngDataUrl, now){
 
   const ans = answers();
   for (let i = 0; i < C.questions.length; i++){
+    if (isAck(C.questions[i])) continue;   // 確認勾選不印在 PDF 上
     if (isText(C.questions[i])){ await stampText(doc, pages, C.questions[i].mark, ans[i]); continue; }
     for (const j of ans[i]){
       const m = C.questions[i].options[j].mark; if (!m || !pages[m.page]) continue;
@@ -421,10 +452,15 @@ async function summaryPages(ans, sigPng, now){
   for (const l of [`文件：${C.title}`, `客戶：${C.name}`, `簽署時間：${when}`]) for (const w of wrap(l, F(400, 11), W - 2 * M)){ x.fillText(w, M, y); y += 17; }
   y += 6; x.fillStyle = LINE; x.fillRect(M, y, W - 2 * M, 1); y += 18;
   C.questions.forEach((q, i) => {
-    const qf = F(700, 12.5), ql = wrap(`${i + 1}. ${q.q}${q.multi ? "（可複選）" : ""}`, qf, W - 2 * M);
+    const qf = F(700, 12.5), ql = wrap(`${i + 1}. ${isAck(q) ? "聲明確認" : q.q}${q.multi ? "（可複選）" : ""}`, qf, W - 2 * M);
     need(ql.length * 19 + 26);
     x.fillStyle = INK; x.font = qf; for (const l of ql){ x.fillText(l, M, y); y += 19; }
     y += 4;
+    if (isAck(q)){
+      const af = F(700, 12), al = wrap(ans[i].length ? "✓ 已閱讀並確認" : "（未確認）", af, W - 2 * M - 26);
+      need(al.length * 18 + 4); x.fillStyle = INK; x.font = af; for (const l of al){ x.fillText(l, M + 26, y); y += 18; }
+      y += 3;
+    }
     if (isText(q)){
       const af = F(ans[i] ? 700 : 400, 12), al = wrap(ans[i] || "（未填寫）", af, W - 2 * M - 26);
       need(al.length * 18 + 4);

@@ -248,3 +248,6 @@ button.danger-solid:disabled{opacity:.6}
 .login .login-logo{width:150px}
 .login .login-title{font-size:21px;letter-spacing:.38em;padding-left:.38em;padding-bottom:12px}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .login .login-logo{filter:invert(1) brightness(1.6)}}
+/* 確認勾選題：聲明內容用多行輸入框 */
+.qed textarea,.pq-h textarea{flex:1 1 100%;width:100%;min-width:0;font:inherit;font-size:14.5px;line-height:1.6;color:var(--ink);background:var(--sheet);border:1px solid var(--line);border-radius:8px;padding:8px 10px;resize:vertical}
+.pq-h textarea{background:var(--paper)}
