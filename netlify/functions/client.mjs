@@ -13,7 +13,8 @@ function cleanAnswers(raw, questions) {
   const str = (v, n) => (typeof v === "string" ? v.trim().slice(0, n) : "");
   return (questions || []).map((q, i) => {
     const a = raw[i];
-    if (q.type === "text" || q.type === "number") return str(a, q.type === "number" ? 24 : 100);
+    if (q.type === "ack") return a === true;
+    if (q.type === "text" || q.type === "number" || q.type === "date") return str(a, q.type === "text" ? 100 : 24);
     const sel = (a && Array.isArray(a.s) ? a.s : []).filter(j => Number.isInteger(j) && j >= 0 && j < q.options.length);
     const s = q.multi ? [...new Set(sel)] : sel.slice(0, 1);
     const f = {};
