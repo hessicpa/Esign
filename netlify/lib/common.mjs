@@ -79,6 +79,26 @@ const pt = (o, pages) => {
   return page === null || x === null || y === null ? null : { page: Math.round(page), x, y };
 };
 
+/* 文字填寫位置：左下基線＋字級；w＝最寬多少點（超過就自動縮小，例如表格的一格） */
+const textAt = (o, defSize) => {
+  const t = o ? pt(o, 999) : null;
+  if (!t) return null;
+  t.size = Math.round((num(o.size, 6, 36) ?? defSize) * 2) / 2;
+  const w = num(o.w, 20, 2000); if (w !== null) t.w = w;
+  return t;
+};
+/* 日期：fmt＝ad（2026/12/30）、roc（民國115年12月30日）、roc3（年、月、日三格分開填，parts 為三個數字的中心點） */
+const dateAt = d => {
+  const t = d ? pt(d, 999) : null;
+  if (!t) return null;
+  if (d.fmt === "roc") t.fmt = "roc";
+  if (d.fmt === "roc3" && Array.isArray(d.parts) && d.parts.length === 3) {
+    const parts = d.parts.map(p => (p && num(p.x, 0, 5000) !== null && num(p.y, 0, 5000) !== null ? { x: p.x, y: p.y } : null));
+    if (parts.every(Boolean)) { t.fmt = "roc3"; t.parts = parts; }
+  }
+  return t;
+};
+
 /* 管理後台送來的合約設定：只留下認得的欄位，數字限制在合理範圍 */
 export function cleanMeta(m) {
   if (!m || typeof m !== "object") throw new Error("bad_meta");
@@ -87,17 +107,15 @@ export function cleanMeta(m) {
   const s = m.sig || {};
   const sig = { page: Math.round(num(s.page, 0, 999) ?? -1), x: num(s.x, 0, 5000), y: num(s.y, 0, 5000), w: num(s.w, 10, 2000), h: num(s.h, 10, 2000) };
   if (sig.page < 0 || [sig.x, sig.y, sig.w, sig.h].some(v => v === null)) throw new Error("bad_meta");
-  const date = m.date ? pt(m.date, 999) : null;
+  const date = dateAt(m.date);
   // 客戶名稱自動填入的位置（文字左下基線）與字級
-  let nameAt = m.nameAt ? pt(m.nameAt, 999) : null;
-  if (nameAt) nameAt.size = Math.round((num(m.nameAt.size, 6, 36) ?? 12) * 2) / 2;
+  const nameAt = textAt(m.nameAt, 12);
   // 題型：choice＝勾選（單選／複選）；text／number＝客戶自行輸入，寫在 PDF 的 mark 位置（文字底線左端）
   const questions = (Array.isArray(m.questions) ? m.questions : []).slice(0, 30).map(q => {
     const type = q && (q.type === "text" || q.type === "number") ? q.type : "choice";
     const base = { q: str(q && q.q, 500), type, required: !!(q && q.required) };
     if (type !== "choice") {
-      const mark = q.mark ? pt(q.mark, 999) : null;
-      if (mark) mark.size = Math.round((num(q.mark.size, 6, 36) ?? 11) * 2) / 2;
+      const mark = textAt(q.mark, 11);
       return { ...base, multi: false, options: [], mark };
     }
     return { ...base, multi: !!(q && q.multi),
@@ -107,8 +125,7 @@ export function cleanMeta(m) {
           // 選項附帶填寫欄（例如「有，請填數量」）：勾選後要再輸入文字或數字，寫在 inputMark 位置
           if (o && (o.input === "text" || o.input === "number")) {
             opt.input = o.input;
-            opt.inputMark = o.inputMark ? pt(o.inputMark, 999) : null;
-            if (opt.inputMark) opt.inputMark.size = Math.round((num(o.inputMark.size, 6, 36) ?? 11) * 2) / 2;
+            opt.inputMark = textAt(o.inputMark, 11);
           }
           return opt;
         })
